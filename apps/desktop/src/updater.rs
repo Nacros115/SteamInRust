@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 use ui::{Theme, icons, widgets as w};
 
 const REPO: &str = "madonchik123/SteamInRust";
+/// Releases only carry x64 setups: updating this ARM64 build from them would
+/// silently replace it with an emulated one, so it never does.
+const ARM_BUILD: bool = cfg!(all(windows, target_arch = "aarch64"));
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Clone, Debug)]
@@ -122,7 +125,7 @@ fn install_dir() -> Option<PathBuf> {
 /// Copies run from a build folder or a portable zip aren't replaced.
 #[cfg(not(target_os = "macos"))]
 pub fn is_installed() -> bool {
-    install_dir().is_some_and(|d| d.join("uninstall.exe").exists())
+    !ARM_BUILD && install_dir().is_some_and(|d| d.join("uninstall.exe").exists())
 }
 
 /// macOS: running from an app bundle in a folder we may write to (so the
@@ -228,7 +231,7 @@ pub fn tick(app: &mut SteamApp, ctx: &egui::Context) {
     let state = STATE.clone();
     let mut g = state.lock().unwrap();
     // Dev builds only check when asked (Settings > Check for updates).
-    let due = !is_dev_build() && g.last_check.is_none_or(|t| t.elapsed() > EVERY);
+    let due = !ARM_BUILD && !is_dev_build() && g.last_check.is_none_or(|t| t.elapsed() > EVERY);
     if due {
         // `check` itself skips it while a check or download is under way.
         g.last_check = Some(Instant::now());

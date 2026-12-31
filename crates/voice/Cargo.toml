@@ -34,3 +34,8 @@ str0m = { version = "=0.25.0", default-features = false, features = ["apple-cryp
 
 [target.'cfg(not(any(windows, target_vendor = "apple")))'.dependencies]
 str0m = { version = "=0.25.0", default-features = false, features = ["rust-crypto"] }
+
+# Opus can neither detect nor assume NEON with MinGW compilers: plain C it is
+# (a voice codec costs next to nothing on these CPUs).
+[target.'cfg(all(windows, target_arch = "aarch64"))'.dependencies]
+opusic-sys = { version = "=0.7.7", features = ["no-runtime-feature-detection", "no-simd"] }

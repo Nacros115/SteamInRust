@@ -64,6 +64,12 @@ fn main() -> eframe::Result {
     // Fixed sizes: never reuse a size remembered from an earlier run.
     let options = eframe::NativeOptions { viewport, centered: true, persist_window: false, ..Default::default() };
     let progress = Arc::new(Mutex::new(Progress::default()));
+    #[cfg(all(windows, target_arch = "aarch64"))]
+    let options = {
+        let mut options = options;
+        arm_renderer(&mut options);
+        options
+    };
     eframe::run_native(
         "SteamInRust Setup",
         options,
@@ -76,4 +82,21 @@ fn main() -> eframe::Result {
             Ok(Box::new(w))
         }),
     )
+}
+
+/// Windows on ARM draws with Direct3D 12, not OpenGL (see Cargo.toml).
+/// `STEAMINRUST_RENDERER=glow` brings OpenGL back; `WGPU_BACKEND` picks
+/// another wgpu backend.
+#[cfg(all(windows, target_arch = "aarch64"))]
+fn arm_renderer(options: &mut eframe::NativeOptions) {
+    if std::env::var("STEAMINRUST_RENDERER").is_ok_and(|v| v == "glow") {
+        options.renderer = eframe::Renderer::Glow;
+        return;
+    }
+    options.renderer = eframe::Renderer::Wgpu;
+    if std::env::var_os("WGPU_BACKEND").is_none() {
+        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+            setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+        }
+    }
 }

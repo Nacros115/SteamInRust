@@ -18,6 +18,11 @@ directories.workspace = true
 zip = { version = "2", default-features = false, features = ["deflate"] }
 rfd = "0.18"
 
+# Windows on ARM: OpenGL drivers are rare there, so draw with Direct3D 12
+# (Windows' own software renderer, WARP, takes over without a GPU driver).
+[target.'cfg(all(windows, target_arch = "aarch64"))'.dependencies]
+eframe = { workspace = true, features = ["wgpu"] }
+
 [build-dependencies]
 winresource = "0.1"
 
