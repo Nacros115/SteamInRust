@@ -109,6 +109,9 @@ pub fn save(cfg: &Config) -> Result<(), String> {
 /// Why `app` can't be installed here, or `None` if it can (its own
 /// version, or the Windows one through a runner), on this computer's system.
 pub fn install_blocker(app: &OwnedApp, cfg: &Config, found: &[Runner]) -> Option<Blocker> {
+    if runs_through_proton(app) {
+        return None;
+    }
     match plan(app, cfg, found) {
         Plan::Windows { .. } => None,
         Plan::Native if app.runs_on_this_os() => None,
@@ -116,6 +119,11 @@ pub fn install_blocker(app: &OwnedApp, cfg: &Config, found: &[Runner]) -> Option
         Plan::NoRunner if SUPPORTED => Some(Blocker::NoRunner),
         _ => Some(Blocker::OtherSystem),
     }
+}
+
+/// A Windows game on Linux, where Steam runs it with Proton.
+fn runs_through_proton(app: &OwnedApp) -> bool {
+    app.runs_on("windows") && crate::launch::steam_runs_games()
 }
 
 /// See [`install_blocker`].
@@ -153,6 +161,9 @@ pub fn runners() -> Vec<Runner> {
 /// Can `app` be played on this computer: its own version, or (on a Mac)
 /// the Windows one through a runner? For list filters: no copying.
 pub fn playable_here(app: &OwnedApp) -> bool {
+    if runs_through_proton(app) {
+        return true;
+    }
     if app.runs_on_this_os() && !cfg!(target_os = "macos") {
         return true;
     }

@@ -43,6 +43,10 @@ pub enum LaunchMode {
 /// (`launch_index`, `None` for the default). Reads the install folder
 /// (anti-cheat files, the executable's bitness), so callers should cache it.
 pub fn mode(app: &OwnedApp, install_dir: &Path, launch_index: Option<usize>) -> LaunchMode {
+    // Linux: Steam runs them all, with Proton (and FEX on ARM64) as needed.
+    if steam_runs_games() {
+        return LaunchMode::OfficialSteam { anti_cheat: STEAM_PROTON.into() };
+    }
     if crate::compat::SUPPORTED {
         if let Some(os) = crate::compat::installed_platform(app.app_id, install_dir) {
             return compat_mode(app, install_dir, launch_index, &os, &crate::compat::load(), &crate::compat::runners());
@@ -315,6 +319,22 @@ fn plist_string(path: &Path, key: &str) -> Option<String> {
 /// What [`LaunchMode::OfficialSteam`] names for a game protected by Steam's
 /// DRM wrapper (the screens say "DRM" instead of "anti-cheat" for it).
 pub const STEAM_DRM: &str = "Steam DRM";
+
+/// The [`LaunchMode::OfficialSteam`] reason on Linux: Proton.
+pub const STEAM_PROTON: &str = "Proton";
+
+/// Does the official client run (and install) every game here? On Linux,
+/// when it's installed.
+pub fn steam_runs_games() -> bool {
+    #[cfg(all(target_os = "linux", not(test)))]
+    {
+        crate::steam_linux::exe().is_some()
+    }
+    #[cfg(not(all(target_os = "linux", not(test))))]
+    {
+        false
+    }
+}
 
 /// Why a Steam DRM game's Windows version can't start on a Mac.
 pub const STEAM_DRM_ON_MAC: &str = "Protected by Steam's DRM, which only the official Steam client can answer, so it can't run through Wine here";
@@ -706,6 +726,15 @@ pub fn kill_tree(pid: u32) {
     }
 }
 
+/// Close a game the official client runs.
+pub fn stop_official(app_id: AppId, dir: &Path) {
+    #[cfg(target_os = "linux")]
+    crate::steam_linux::stop_app(app_id, dir);
+    #[cfg(not(target_os = "linux"))]
+    let _ = app_id;
+    kill_in_folder(dir);
+}
+
 /// Close every process running from a game's folder (for games the
 /// official client started, whose process ids we don't know).
 pub fn kill_in_folder(dir: &Path) {
@@ -1079,19 +1108,40 @@ pub fn steam_exe() -> Option<PathBuf> {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn steam_exe() -> Option<PathBuf> {
-    ["/usr/bin/steam", "/usr/games/steam"].into_iter().map(PathBuf::from).find(|p| p.is_file())
+    crate::steam_linux::exe()
 }
 
 fn steam_running() -> bool {
-    win::reg_dword(ACTIVE, "pid").is_some_and(win::is_steam_process)
+    #[cfg(target_os = "linux")]
+    {
+        crate::steam_linux::running()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        win::reg_dword(ACTIVE, "pid").is_some_and(win::is_steam_process)
+    }
 }
 
 fn signed_in() -> bool {
-    steam_running() && win::reg_dword(ACTIVE, "ActiveUser").unwrap_or(0) != 0
+    #[cfg(target_os = "linux")]
+    {
+        crate::steam_linux::signed_in()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        steam_running() && win::reg_dword(ACTIVE, "ActiveUser").unwrap_or(0) != 0
+    }
 }
 
 fn app_running(app_id: AppId) -> bool {
-    win::reg_dword(&format!("Software\\Valve\\Steam\\Apps\\{app_id}"), "Running").unwrap_or(0) == 1
+    #[cfg(target_os = "linux")]
+    {
+        crate::steam_linux::app_running(app_id)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        win::reg_dword(&format!("Software\\Valve\\Steam\\Apps\\{app_id}"), "Running").unwrap_or(0) == 1
+    }
 }
 
 fn wait_until(limit: Duration, mut f: impl FnMut() -> bool) -> bool {
@@ -1132,7 +1182,7 @@ pub fn run_through_steam(app_id: AppId, args: &LaunchArgs, steam_id: u64, offlin
     if ours {
         start_steam(&exe, steam_id, offline)?;
     }
-    if !wait_until(Duration::from_secs(20), signed_in) && win::reg_dword(ACTIVE, "ActiveUser").unwrap_or(0) == 0 {
+    if !cfg!(target_os = "linux") && !wait_until(Duration::from_secs(20), signed_in) && win::reg_dword(ACTIVE, "ActiveUser").unwrap_or(0) == 0 {
         // Waiting at the account picker or the sign-in window: nobody is
         // signed in, so restarting it signed in to this account loses nothing.
         if remembered_account(steam_id).is_some() {
@@ -1142,7 +1192,8 @@ pub fn run_through_steam(app_id: AppId, args: &LaunchArgs, steam_id: u64, offlin
             start_steam(&exe, steam_id, offline)?;
         }
     }
-    if !wait_until(Duration::from_secs(60), signed_in) {
+    // Offline on Linux, Steam's log never says "Logged On".
+    if !wait_until(Duration::from_secs(if offline { 10 } else { 60 }), signed_in) && !(offline && cfg!(target_os = "linux")) {
         return Err("Steam is running but not signed in. Sign in to the Steam window, then press Play again.".into());
     }
     restore_login_user();
@@ -1262,7 +1313,8 @@ fn close_steam_when_idle(exe: PathBuf) {
 }
 
 fn start_steam(exe: &Path, steam_id: u64, offline: bool) -> Result<(), String> {
-    match auto_login(steam_id, offline) {
+    // On Linux, Steam signs in by itself: leave its files alone.
+    match if cfg!(target_os = "linux") { None } else { auto_login(steam_id, offline) } {
         Some(account) => tracing::info!("starting the official Steam client in the background, signed in as {account}"),
         None => tracing::info!("starting the official Steam client in the background (it doesn't remember this account)"),
     }
@@ -1273,8 +1325,10 @@ fn start_steam(exe: &Path, steam_id: u64, offline: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Steam's output isn't ours to show.
+/// Steam's output isn't ours to show, and on Linux it outlives us.
 fn quiet(cmd: &mut Command) -> &mut Command {
+    #[cfg(target_os = "linux")]
+    std::os::unix::process::CommandExt::process_group(cmd, 0);
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
 }
 

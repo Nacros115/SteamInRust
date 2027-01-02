@@ -806,6 +806,16 @@ async fn online(
                 Some(Command::Launch { app_id, .. } | Command::LaunchWithoutCloud { app_id, .. }) if local::relocate::is_moving(app_id) => {
                     sink(Event::StoreError("This game is being moved. Try again when that finishes.".into()));
                 }
+                // On Linux, Steam installs and updates: it picks the version
+                // for Proton, and it must know the game to run it.
+                #[cfg(target_os = "linux")]
+                Some(Command::Install(req)) if launch::steam_runs_games() => {
+                    if !req.auto {
+                        if let Err(e) = crate::steam_linux::install(req.app_id) {
+                            sink(Event::StoreError(e));
+                        }
+                    }
+                }
                 Some(Command::Install(req)) if local::relocate::is_moving(req.app_id) => {
                     sink(Event::StoreError("This game is being moved. Try again when that finishes.".into()));
                 }
@@ -925,7 +935,7 @@ async fn online(
                 }
                 Some(Command::StopGame { app_id }) => {
                     if let Some(dir) = st.official.get(&app_id).cloned() {
-                        tokio::task::spawn_blocking(move || launch::kill_in_folder(&dir));
+                        tokio::task::spawn_blocking(move || launch::stop_official(app_id, &dir));
                     } else {
                         let pid = st.running.get(&app_id).copied().filter(|&p| p > 0);
                         let dir = st.launched_dirs.get(&app_id).cloned();

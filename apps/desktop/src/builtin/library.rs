@@ -1188,6 +1188,8 @@ impl Library {
             MenuAct::Install if let Some(why) = ctx.state.apps.as_ref().and_then(|a| a.get(&id)).and_then(install_blocker) => {
                 ctx.toast(why);
             }
+            // Steam asks where to install it itself.
+            MenuAct::Install if client::steam_runs_games() => self.queue_install(ctx, id, None),
             MenuAct::Install => self.install_dialog = Some(InstallDialog::new(id, ctx)),
             MenuAct::InstallWine => self.start_wine_install(ctx),
             MenuAct::Favorite => {

@@ -943,6 +943,9 @@ impl Library {
                     client::LaunchMode::OfficialSteam { anti_cheat } if anti_cheat == client::STEAM_DRM => {
                         (t!("Runs through Steam (DRM)").to_string(), t!("Its copy protection needs the official Steam client: it starts through Steam, which opens in the background.").to_string())
                     }
+                    client::LaunchMode::OfficialSteam { anti_cheat } if anti_cheat == client::STEAM_PROTON => {
+                        (t!("Runs through Steam (Proton)").to_string(), t!("Steam opens in the background and runs the game, with Proton for Windows games.").to_string())
+                    }
                     client::LaunchMode::OfficialSteam { anti_cheat } => (t!("Runs through Steam (anti-cheat)").to_string(), t!("Uses {name}: starts through the official Steam client, which opens in the background.", name = anti_cheat)),
                     client::LaunchMode::NoSteam { reason } => (t!("Starts without Steam").to_string(), i18n::tr_dyn(&reason).to_string()),
                     client::LaunchMode::Compat { runner, steam: true } => (

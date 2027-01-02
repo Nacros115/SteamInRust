@@ -55,6 +55,8 @@ pub mod support;
 mod pics;
 #[cfg(windows)]
 mod process_access;
+#[cfg(target_os = "linux")]
+mod steam_linux;
 mod session;
 pub mod state;
 pub mod store;
@@ -65,7 +67,7 @@ pub mod screenshots;
 pub mod store_user;
 
 pub use auth::Guard;
-pub use launch::{LaunchArgs, LaunchMode, STEAM_DRM, mode as launch_mode, mode_cached as launch_mode_cached, mode_peek as launch_mode_peek, safe_connect_args, set_close_steam};
+pub use launch::{LaunchArgs, LaunchMode, STEAM_DRM, STEAM_PROTON, steam_runs_games, mode as launch_mode, mode_cached as launch_mode_cached, mode_peek as launch_mode_peek, safe_connect_args, set_close_steam};
 pub use state::State;
 pub use store::SavedAccount;
 
